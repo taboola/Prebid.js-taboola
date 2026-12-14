@@ -3,6 +3,7 @@ import { server } from 'test/mocks/xhr'; // Or '../../mocks/xhr' depending on yo
 import sinon from 'sinon';
 
 import { sm, taboolaIdSubmodule } from 'modules/taboolaIdSystem.js';
+import { createEidsArray } from 'modules/userId/eids.js';
 
 let getCookieStub;
 let setDataInLocalStorageStub;
@@ -218,10 +219,94 @@ describe('TaboolaIdSystem', function () {
   describe('eids field', function () {
     it('should specify source=taboola.com and atype=1 for taboolaId', function () {
       const eidsConfig = taboolaIdSubmodule.eids.taboolaId;
-      expect(eidsConfig).to.deep.equal({
+      expect(eidsConfig.source).to.equal('taboola.com');
+      expect(eidsConfig.atype).to.equal(1);
+      expect(eidsConfig.getUidExt).to.be.a('function');
+    });
+  });
+
+  describe('is_generated uid ext', function () {
+    const getUidExt = (id) => taboolaIdSubmodule.eids.taboolaId.getUidExt(id);
+
+    function syncWith(user, existingId) {
+      getDataFromLocalStorageStub.returns(existingId);
+      const result = taboolaIdSubmodule.getId({ params: { shouldSkipSync: false } });
+      const cb = sinon.spy();
+      result.callback(cb);
+      server.requests[0].respond(200, { 'Content-Type': 'application/json' }, JSON.stringify({ user }));
+      return cb.firstCall.args[0];
+    }
+
+    it('should mark the ID user-sync has just created as generated', function () {
+      const synced = syncWith({ id: 'MINTED_ID', isNewUser: true });
+
+      expect(synced).to.deep.equal({ taboolaId: 'MINTED_ID' });
+      expect(getUidExt('MINTED_ID')).to.deep.equal({ is_generated: true });
+    });
+
+    it('should mark a newly created ID as generated even when another ID was on the page', function () {
+      syncWith({ id: 'MINTED_ID', isNewUser: true }, 'STALE_ID');
+
+      expect(getUidExt('MINTED_ID')).to.deep.equal({ is_generated: true });
+      expect(getUidExt('STALE_ID')).to.deep.equal({ is_generated: false });
+    });
+
+    it('should mark an ID user-sync already knew as not generated', function () {
+      syncWith({ id: 'KNOWN_ID', isNewUser: false });
+
+      expect(getUidExt('KNOWN_ID')).to.deep.equal({ is_generated: false });
+    });
+
+    it('should leave the ext out when the sync answer does not say whether the ID is new', function () {
+      syncWith({ id: 'UNSURE_ID' });
+
+      expect(getUidExt('UNSURE_ID')).to.be.undefined;
+    });
+
+    it('should mark an ID found on the page without a sync as not generated', function () {
+      getDataFromLocalStorageStub.returns('LS_USER_ID');
+      const result = taboolaIdSubmodule.getId({});
+      const cb = sinon.spy();
+      result.callback(cb);
+
+      expect(server.requests.length).to.equal(0);
+      expect(getUidExt('LS_USER_ID')).to.deep.equal({ is_generated: false });
+    });
+
+    it('should mark the existing ID as not generated when user-sync fails', function () {
+      getDataFromLocalStorageStub.returns('OLD_ID');
+      const result = taboolaIdSubmodule.getId({ params: { shouldSkipSync: false } });
+      result.callback(sinon.spy());
+      server.requests[0].respond(500, { 'Content-Type': 'text/plain' }, 'Internal Server Error');
+
+      expect(getUidExt('OLD_ID')).to.deep.equal({ is_generated: false });
+    });
+
+    it('should not report a generated ID as generated again once it is read back on a later lookup', function () {
+      syncWith({ id: 'MINTED_ID', isNewUser: true });
+      expect(getUidExt('MINTED_ID')).to.deep.equal({ is_generated: true });
+
+      getDataFromLocalStorageStub.returns('MINTED_ID');
+      taboolaIdSubmodule.getId({});
+      expect(taboolaIdSubmodule.decode('MINTED_ID')).to.deep.equal({ taboolaId: 'MINTED_ID' });
+
+      expect(getUidExt('MINTED_ID')).to.deep.equal({ is_generated: false });
+    });
+
+    it('should leave the ext out when there is no ID', function () {
+      expect(getUidExt(undefined)).to.be.undefined;
+      expect(getUidExt('')).to.be.undefined;
+    });
+
+    it('should put is_generated on the taboola.com uid of the eids array', function () {
+      syncWith({ id: 'MINTED_ID', isNewUser: true });
+
+      const eids = createEidsArray({ taboolaId: 'MINTED_ID' }, new Map([['taboolaId', taboolaIdSubmodule.eids.taboolaId]]));
+
+      expect(eids).to.deep.equal([{
         source: 'taboola.com',
-        atype: 1
-      });
+        uids: [{ id: 'MINTED_ID', atype: 1, ext: { is_generated: true } }]
+      }]);
     });
   });
 

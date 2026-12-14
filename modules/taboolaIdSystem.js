@@ -139,6 +139,39 @@ function buildTaboolaSyncUrl() {
 }
 
 /**
+ * What the user-sync endpoint said about the ID it returned on this page: the ID it has just
+ * created (isNewUser: true), or the ID it returned without saying whether it is new.
+ * Kept in memory only, so the stored value stays a plain string and an ID read back on a
+ * later page is never reported as newly created.
+ */
+const syncAnswer = {
+  generatedId: undefined,
+  unknownId: undefined
+};
+
+function resetSyncAnswer() {
+  syncAnswer.generatedId = undefined;
+  syncAnswer.unknownId = undefined;
+}
+
+function rememberSyncAnswer(user) {
+  syncAnswer.generatedId = user.isNewUser === true ? user.id : undefined;
+  syncAnswer.unknownId = typeof user.isNewUser === 'boolean' ? undefined : user.id;
+}
+
+/**
+ * The uid ext the bidder reads: is_generated is true for the ID user-sync has just created,
+ * false for an ID that already existed (local storage, a Taboola cookie, window.TRC, or a sync
+ * answer with isNewUser: false), and left out when the sync answer did not say.
+ */
+function getIsGeneratedUidExt(id) {
+  if (!id || id === syncAnswer.unknownId) {
+    return undefined;
+  }
+  return { is_generated: id === syncAnswer.generatedId };
+}
+
+/**
  * Store the user ID in local storage.
  */
 function saveUserIdInLocalStorage(id) {
@@ -179,6 +212,7 @@ function callTaboolaUserSync(submoduleConfig, currentId, callback) {
         try {
           const data = JSON.parse(response);
           if (data && data.user && data.user.id) {
+            rememberSyncAnswer(data.user);
             saveUserIdInLocalStorage(data.user.id);
             callback(data.user.id ? { taboolaId: data.user.id } : undefined);
             return;
@@ -223,6 +257,7 @@ export const taboolaIdSubmodule = {
    * and define an async callback for user sync.
    */
   getId(submoduleConfig) {
+    resetSyncAnswer();
     const foundId = userData.getUserId();
     const callbackFn = (cb) => {
       callTaboolaUserSync(submoduleConfig, foundId, cb);
@@ -236,7 +271,8 @@ export const taboolaIdSubmodule = {
   eids: {
     'taboolaId': {
       source: 'taboola.com',
-      atype: 1
+      atype: 1,
+      getUidExt: getIsGeneratedUidExt
     }
   }
 };

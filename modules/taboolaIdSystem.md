@@ -20,6 +20,17 @@ The below parameters apply only to the Taboola integration.
 | Param under usersync.userIds[] | Scope | Type | Description                    | Example     |
 | --- | --- | --- |--------------------------------|-------------|
 | name | Required | String | ID of the module - `"taboolaId"` | `"taboola"` |
+| params.shouldSkipSync | Optional | Boolean | Skip the call to Taboola's user-sync endpoint. Defaults to `true`; set `false` to let user-sync create an ID when none is on the page. | `false` |
+
+## Data sent to bidders
+
+The ID is sent as a `taboola.com` EID (`atype: 1`). Its uid carries `ext.is_generated`:
+
+- `true` when Taboola's user-sync endpoint has just created the ID on this page;
+- `false` when the ID already existed (local storage, a Taboola cookie, `window.TRC`, or a user-sync answer that knew the user);
+- left out when the user-sync answer did not say whether the ID is new.
+
+`true` is only possible with `params.shouldSkipSync: false`.
 
  ## How to Use It
  ────────────────────────────────────────────────────────
