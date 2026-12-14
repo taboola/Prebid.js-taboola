@@ -636,7 +636,7 @@ describe('Taboola Adapter', function () {
       it('should pass the Taboola ID is_generated flag from user.ext.eids unchanged', function () {
         const eids = [
           { source: 'taboola.com', uids: [{ id: 'MINTED_ID', atype: 1, ext: { is_generated: true } }] },
-          { source: 'taboola.com', uids: [{ id: 'OTHER_ID', atype: 3, ext: { provider: 'optable.co' } }] }
+          { source: 'taboola.com', uids: [{ id: 'OTHER_ID', atype: 3, ext: { provider: 'example.com' } }] }
         ];
         const bidderRequest = {
           ...commonBidderRequest,

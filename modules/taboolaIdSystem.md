@@ -27,8 +27,7 @@ The below parameters apply only to the Taboola integration.
 The ID is sent as a `taboola.com` EID (`atype: 1`). Its uid carries `ext.is_generated`:
 
 - `true` when Taboola's user-sync endpoint has just created the ID on this page;
-- `false` when the ID already existed (local storage, a Taboola cookie, `window.TRC`, or a user-sync answer that knew the user);
-- left out when the user-sync answer did not say whether the ID is new.
+- `false` for any other ID: one that already existed (local storage, a Taboola cookie, `window.TRC`), or a user-sync answer that did not say the ID is new.
 
 `true` is only possible with `params.shouldSkipSync: false`.
 

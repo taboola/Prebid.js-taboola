@@ -257,10 +257,10 @@ describe('TaboolaIdSystem', function () {
       expect(getUidExt('KNOWN_ID')).to.deep.equal({ is_generated: false });
     });
 
-    it('should leave the ext out when the sync answer does not say whether the ID is new', function () {
+    it('should mark the ID as not generated when the sync answer does not say whether it is new', function () {
       syncWith({ id: 'UNSURE_ID' });
 
-      expect(getUidExt('UNSURE_ID')).to.be.undefined;
+      expect(getUidExt('UNSURE_ID')).to.deep.equal({ is_generated: false });
     });
 
     it('should mark an ID found on the page without a sync as not generated', function () {
