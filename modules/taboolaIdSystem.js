@@ -144,6 +144,8 @@ function buildTaboolaSyncUrl() {
  * later page is never reported as newly created.
  */
 let generatedId;
+// Counts getId calls: a sync answer for an earlier call (one refreshUserIds superseded) is not remembered.
+let latestSync = 0;
 
 function rememberSyncAnswer(user) {
   generatedId = user.isNewUser === true ? user.id : undefined;
@@ -188,7 +190,7 @@ function saveUserIdInLocalStorage(id) {
  * The server also sets a cookie via Set-Cookie, but we do NOT manually set.
  * Instead, we parse "data.user.id" and store it in local storage.
  */
-function callTaboolaUserSync(submoduleConfig, currentId, callback) {
+function callTaboolaUserSync(submoduleConfig, currentId, callback, sync) {
   const skipSync = submoduleConfig?.params?.shouldSkipSync ?? true;
   if (skipSync) {
     callback(currentId ? { taboolaId: currentId } : undefined);
@@ -202,8 +204,10 @@ function callTaboolaUserSync(submoduleConfig, currentId, callback) {
         try {
           const data = JSON.parse(response);
           if (data && data.user && data.user.id) {
-            rememberSyncAnswer(data.user);
-            saveUserIdInLocalStorage(data.user.id);
+            if (sync === latestSync) {
+              rememberSyncAnswer(data.user);
+              saveUserIdInLocalStorage(data.user.id);
+            }
             callback(data.user.id ? { taboolaId: data.user.id } : undefined);
             return;
           }
@@ -248,9 +252,10 @@ export const taboolaIdSubmodule = {
    */
   getId(submoduleConfig) {
     generatedId = undefined;
+    const sync = ++latestSync;
     const foundId = userData.getUserId();
     const callbackFn = (cb) => {
-      callTaboolaUserSync(submoduleConfig, foundId, cb);
+      callTaboolaUserSync(submoduleConfig, foundId, cb, sync);
     };
     return {
       id: (foundId && foundId !== '0') ? foundId : undefined,

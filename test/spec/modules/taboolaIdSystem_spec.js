@@ -293,6 +293,19 @@ describe('TaboolaIdSystem', function () {
       expect(getUidExt('MINTED_ID')).to.deep.equal({ is_generated: false });
     });
 
+    it('should ignore the sync answer of a getId call that a later call superseded', function () {
+      const config = { params: { shouldSkipSync: false } };
+      getDataFromLocalStorageStub.returns(undefined);
+      taboolaIdSubmodule.getId(config).callback(sinon.spy());
+      taboolaIdSubmodule.getId(config).callback(sinon.spy());
+
+      server.requests[1].respond(200, { 'Content-Type': 'application/json' }, JSON.stringify({ user: { id: 'KNOWN_ID', isNewUser: false } }));
+      server.requests[0].respond(200, { 'Content-Type': 'application/json' }, JSON.stringify({ user: { id: 'LATE_ID', isNewUser: true } }));
+
+      expect(getUidExt('LATE_ID')).to.deep.equal({ is_generated: false });
+      expect(setDataInLocalStorageStub.calledWith('taboola global:user-id', 'LATE_ID')).to.be.false;
+    });
+
     it('should leave the ext out when there is no ID', function () {
       expect(getUidExt(undefined)).to.be.undefined;
       expect(getUidExt('')).to.be.undefined;
