@@ -632,6 +632,19 @@ describe('Taboola Adapter', function () {
         const [res] = spec.buildRequests([defaultBidRequest], { ...ortb2 });
         expect(res.data.user.data).to.deep.equal(ortb2.ortb2.user.data);
       });
+
+      it('should pass the Taboola ID is_generated flag from user.ext.eids unchanged', function () {
+        const eids = [
+          { source: 'taboola.com', uids: [{ id: 'MINTED_ID', atype: 1, ext: { is_generated: true } }] },
+          { source: 'taboola.com', uids: [{ id: 'OTHER_ID', atype: 3, ext: { provider: 'example.com' } }] }
+        ];
+        const bidderRequest = {
+          ...commonBidderRequest,
+          ortb2: { user: { ext: { eids } } }
+        };
+        const [res] = spec.buildRequests([defaultBidRequest], bidderRequest);
+        expect(res.data.user.ext.eids).to.deep.equal(eids);
+      });
     });
 
     describe('handle privacy segments when building request', function () {

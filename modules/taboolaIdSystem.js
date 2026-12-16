@@ -139,6 +139,31 @@ function buildTaboolaSyncUrl() {
 }
 
 /**
+ * The ID the user-sync endpoint has just created on this page (isNewUser: true).
+ * Kept in memory only, so the stored value stays a plain string and an ID read back on a
+ * later page is never reported as newly created.
+ */
+let generatedId;
+// Counts getId calls: a sync answer for an earlier call (one refreshUserIds superseded) is not remembered.
+let latestSync = 0;
+
+function rememberSyncAnswer(user) {
+  generatedId = user.isNewUser === true ? user.id : undefined;
+}
+
+/**
+ * The uid ext the bidder reads: is_generated is true for the ID user-sync has just created,
+ * and false for any other ID (local storage, a Taboola cookie, window.TRC, or a sync answer
+ * that did not say the ID is new).
+ */
+function getIsGeneratedUidExt(id) {
+  if (!id) {
+    return undefined;
+  }
+  return { is_generated: id === generatedId };
+}
+
+/**
  * Store the user ID in local storage.
  */
 function saveUserIdInLocalStorage(id) {
@@ -165,7 +190,7 @@ function saveUserIdInLocalStorage(id) {
  * The server also sets a cookie via Set-Cookie, but we do NOT manually set.
  * Instead, we parse "data.user.id" and store it in local storage.
  */
-function callTaboolaUserSync(submoduleConfig, currentId, callback) {
+function callTaboolaUserSync(submoduleConfig, currentId, callback, sync) {
   const skipSync = submoduleConfig?.params?.shouldSkipSync ?? true;
   if (skipSync) {
     callback(currentId ? { taboolaId: currentId } : undefined);
@@ -179,7 +204,10 @@ function callTaboolaUserSync(submoduleConfig, currentId, callback) {
         try {
           const data = JSON.parse(response);
           if (data && data.user && data.user.id) {
-            saveUserIdInLocalStorage(data.user.id);
+            if (sync === latestSync) {
+              rememberSyncAnswer(data.user);
+              saveUserIdInLocalStorage(data.user.id);
+            }
             callback(data.user.id ? { taboolaId: data.user.id } : undefined);
             return;
           }
@@ -223,9 +251,11 @@ export const taboolaIdSubmodule = {
    * and define an async callback for user sync.
    */
   getId(submoduleConfig) {
+    generatedId = undefined;
+    const sync = ++latestSync;
     const foundId = userData.getUserId();
     const callbackFn = (cb) => {
-      callTaboolaUserSync(submoduleConfig, foundId, cb);
+      callTaboolaUserSync(submoduleConfig, foundId, cb, sync);
     };
     return {
       id: (foundId && foundId !== '0') ? foundId : undefined,
@@ -236,7 +266,8 @@ export const taboolaIdSubmodule = {
   eids: {
     'taboolaId': {
       source: 'taboola.com',
-      atype: 1
+      atype: 1,
+      getUidExt: getIsGeneratedUidExt
     }
   }
 };
