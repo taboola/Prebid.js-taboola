@@ -7,9 +7,9 @@ class DOMMethod extends string {
   
   DOMMethod() {
       
-      ( this = "toDataURL"  and weight = 31.74  and type = "HTMLCanvasElement" )
+      ( this = "toDataURL"  and weight = 23.51  and type = "HTMLCanvasElement" )
        or 
-      ( this = "getChannelData"  and weight = 996.5  and type = "AudioBuffer" )
+      ( this = "getChannelData"  and weight = 1330.1  and type = "AudioBuffer" )
   }  
 
   float getWeight() {

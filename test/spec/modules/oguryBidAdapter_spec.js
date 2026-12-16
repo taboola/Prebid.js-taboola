@@ -2,7 +2,8 @@ import { expect } from 'chai';
 import sinon from 'sinon';
 import { ortbConverterProps, spec } from 'modules/oguryBidAdapter';
 import * as utils from 'src/utils.js';
-import { getRefererInfo } from 'src/refererDetection.js';
+import { getUnredactedRefererInfo } from 'src/refererDetection.js';
+import * as refererDetection from 'src/refererDetection.js';
 import { server } from '../../mocks/xhr.js';
 
 const BID_URL = 'https://mweb-hb.presage.io/api/header-bidding-request';
@@ -678,7 +679,7 @@ describe('OguryBidAdapter', () => {
 
       expect(dataRequest.ext).to.deep.equal({
         prebidversion: '$prebid.version$',
-        adapterversion: '2.1.1'
+        adapterversion: '2.1.2'
       });
 
       expect(dataRequest.device).to.deep.equal({
@@ -822,6 +823,64 @@ describe('OguryBidAdapter', () => {
 
       const request = spec.buildRequests(bidRequests, bidderRequest);
       expect(request.data.site.page).to.equal('https://publisher-page.example/article');
+    });
+
+    it('should repair a publisher site.page sent as a bare hostname, restoring the page path', () => {
+      const bidderRequest = utils.deepClone(bidderRequestBase);
+      bidderRequest.ortb2.site.page = 'www.publisher.com';
+
+      const request = spec.buildRequests(bidRequests, bidderRequest);
+      expect(request.data.site.page).to.equal(currentLocation);
+    });
+
+    it('should repair a bare hostname even when it carries a path, since the scheme is what fails validation', () => {
+      const bidderRequest = utils.deepClone(bidderRequestBase);
+      bidderRequest.ortb2.site.page = 'www.publisher.com/article-123?a=b';
+
+      const request = spec.buildRequests(bidRequests, bidderRequest);
+      expect(request.data.site.page).to.equal(currentLocation);
+    });
+
+    it('should repair a protocol-relative site.page', () => {
+      const bidderRequest = utils.deepClone(bidderRequestBase);
+      bidderRequest.ortb2.site.page = '//www.publisher.com/article-123';
+
+      const request = spec.buildRequests(bidRequests, bidderRequest);
+      expect(request.data.site.page).to.equal(currentLocation);
+    });
+
+    it('should keep an http site.page as provided', () => {
+      const bidderRequest = utils.deepClone(bidderRequestBase);
+      bidderRequest.ortb2.site.page = 'http://www.publisher.com/article-123';
+
+      const request = spec.buildRequests(bidRequests, bidderRequest);
+      expect(request.data.site.page).to.equal('http://www.publisher.com/article-123');
+    });
+
+    it('should leave a malformed site.page untouched when refererInfo has no page to offer', () => {
+      const bidderRequest = utils.deepClone(bidderRequestBase);
+      bidderRequest.ortb2.site.page = 'www.publisher.com';
+      bidderRequest.refererInfo = {};
+
+      const request = spec.buildRequests(bidRequests, bidderRequest);
+      expect(request.data.site.page).to.equal('www.publisher.com');
+    });
+
+    // tripwire: request() has to resolve the page without reading the top window, which throws here
+    it('should resolve site.page without any top-window location read', () => {
+      const bidderRequest = utils.deepClone(bidderRequestBase);
+      bidderRequest.ortb2.site.page = 'www.publisher.com';
+      bidderRequest.refererInfo = { page: 'https://www.publisher.com/article-123' };
+
+      windowTopStub.returns({
+        get location() {
+          throw new DOMException('Blocked a frame with origin "https://frame.publisher.com" from accessing a cross-origin frame.', 'SecurityError');
+        },
+        devicePixelRatio: stubbedDevicePixelRatio
+      });
+
+      const request = spec.buildRequests(bidRequests, bidderRequest);
+      expect(request.data.site.page).to.equal('https://www.publisher.com/article-123');
     });
   });
 
@@ -985,14 +1044,14 @@ describe('OguryBidAdapter', () => {
         h: 101
       };
       spec.onBidWon(bidSample);
-      expect(window.top.OG_PREBID_BID_OBJECT).to.deep.equal(bidSample);
+      expect(utils.getWindowTop().OG_PREBID_BID_OBJECT).to.deep.equal(bidSample);
     });
   });
 
   describe('getWindowContext', function() {
     it('Should return top window if exist', function() {
       const res = spec.getWindowContext();
-      expect(res).to.equal(window.top);
+      expect(res).to.equal(utils.getWindowTop());
       expect(res).to.not.be.undefined;
     });
 
@@ -1025,7 +1084,7 @@ describe('OguryBidAdapter', () => {
       expect(requests.length).to.equal(1);
       expect(requests[0].url).to.equal(TIMEOUT_URL);
       expect(requests[0].method).to.equal('POST');
-      expect(JSON.parse(requests[0].requestBody).location).to.equal(getRefererInfo().page);
+      expect(JSON.parse(requests[0].requestBody).location).to.equal(getUnredactedRefererInfo().page);
     });
 
     it('should report the same page URL as buildRequests when ortb2.site.page diverges from refererInfo', function() {
@@ -1040,7 +1099,49 @@ describe('OguryBidAdapter', () => {
       expect(requests.length).to.equal(1);
       // request() sends ortb2.site.page, so timeout monitoring must report the same URL
       expect(JSON.parse(requests[0].requestBody).location).to.equal('https://publisher.com/custom-page-url');
-      expect(JSON.parse(requests[0].requestBody).location).to.not.equal(getRefererInfo().page);
+      expect(JSON.parse(requests[0].requestBody).location).to.not.equal(getUnredactedRefererInfo().page);
+    });
+
+    it('should report the resolved page, not the raw ortb2.site.page, when the publisher value is not an absolute URL', function() {
+      const bid = {
+        ad: '<img src="https://assets.example/creative.jpg" alt="creative" />',
+        cpm: 3,
+        ortb2: { site: { page: 'www.publisher.com' } }
+      };
+
+      spec.onTimeout([bid]);
+
+      expect(requests.length).to.equal(1);
+      // request() repairs a schemeless site.page, so monitoring must report the repaired URL
+      expect(JSON.parse(requests[0].requestBody).location).to.equal(getUnredactedRefererInfo().page);
+      expect(JSON.parse(requests[0].requestBody).location).to.not.equal('www.publisher.com');
+    });
+
+    it('should fall back to refererInfo.frameLocation, not the browser, when refererInfo and ortb2 have no page', function() {
+      const getRefererInfoStub = sinon.stub(refererDetection, 'getRefererInfo');
+      try {
+        getRefererInfoStub.returns({ page: null, topmostLocation: 'https://topmost.example/', frameLocation: 'https://frame.example/ad.html' });
+        spec.onTimeout([{ cpm: 3 }]);
+        getRefererInfoStub.returns({ page: null, frameLocation: null });
+        spec.onTimeout([{ cpm: 3 }]);
+      } finally {
+        getRefererInfoStub.restore();
+      }
+
+      expect(requests.length).to.equal(2);
+      expect(JSON.parse(requests[0].requestBody).location).to.equal('https://frame.example/ad.html');
+      expect(JSON.parse(requests[1].requestBody).location).to.equal(null);
+    });
+
+    it('should report the page from refererInfo', function() {
+      const getRefererInfoStub = sinon.stub(refererDetection, 'getRefererInfo').returns({ page: 'https://publisher.example/article.html' });
+      try {
+        spec.onTimeout([{ cpm: 3 }]);
+      } finally {
+        getRefererInfoStub.restore();
+      }
+
+      expect(JSON.parse(requests[0].requestBody).location).to.equal('https://publisher.example/article.html');
     });
   });
 

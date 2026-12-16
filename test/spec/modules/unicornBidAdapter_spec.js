@@ -524,6 +524,7 @@ describe('unicornBidAdapterTest', () => {
     });
     it('buildBidRequest', () => {
       const req = spec.buildRequests(validBidRequests, bidderRequest);
+      assert.strictEqual(req.url, 'https://ds.uncn.jp/pb/0/bid.json');
       const uid = JSON.parse(req.data)['user']['id'];
       const reqData = removeUntestableAttrs(JSON.parse(req.data));
       const openRTBRequestData = removeUntestableAttrs(openRTBRequest);
@@ -532,7 +533,7 @@ describe('unicornBidAdapterTest', () => {
       const uid2 = JSON.parse(req2.data)['user']['id'];
       assert.deepStrictEqual(uid, uid2);
     });
-    it('test if contains ID5', () => {
+    it('does not add EIDs from a raw bid.userId', () => {
       const _validBidRequests = utils.deepClone(validBidRequests);
       _validBidRequests[0].userId = {
         id5id: {
@@ -542,16 +543,6 @@ describe('unicornBidAdapterTest', () => {
       const req = spec.buildRequests(_validBidRequests, bidderRequest);
       const reqData = removeUntestableAttrs(JSON.parse(req.data));
       const openRTBRequestData = removeUntestableAttrs(utils.deepClone(openRTBRequest));
-      openRTBRequestData.user.eids = [
-        {
-          source: 'id5-sync.com',
-          uids: [
-            {
-              id: 'id5_XXXXX'
-            }
-          ]
-        }
-      ];
       assert.deepStrictEqual(reqData, openRTBRequestData);
     });
   });
@@ -631,9 +622,10 @@ describe('unicornBidAdapterTest', () => {
       sandbox = sinon.createSandbox();
       sandbox.stub(percentInViewLib, 'getViewportOffset').returns({ x: 0, y: 0 });
       winDimensionsStub = sandbox.stub(winDimensionsLib, 'getWinDimensions').returns({
+        scrollX: 0,
+        scrollY: 0,
         document: {
-          documentElement: { scrollLeft: 0, scrollTop: 0, clientHeight: VH },
-          body: { scrollLeft: 0, scrollTop: 0 }
+          documentElement: { clientHeight: VH }
         }
       });
       origGoogletag = window.googletag;
@@ -662,9 +654,10 @@ describe('unicornBidAdapterTest', () => {
       // rect.top alone looks "above the fold", but a large scroll offset
       // means the slot's real page position is well past one viewport height.
       winDimensionsStub.returns({
+        scrollX: 0,
+        scrollY: 5000,
         document: {
-          documentElement: { scrollLeft: 0, scrollTop: 5000, clientHeight: VH },
-          body: { scrollLeft: 0, scrollTop: 0 }
+          documentElement: { clientHeight: VH }
         }
       });
       makeSlotEl('adslot-2', { top: 50, left: 0, width: 300, height: 250 });
